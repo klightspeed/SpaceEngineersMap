@@ -7,14 +7,11 @@ namespace SpaceEngineersMap.DrawingOps
 {
     public class FilledPolygon(Brush brush, params IEnumerable<PointF> points) : IDrawingOp
     {
-        public PointF[] Points { get; set; } = [.. points];
-        public Brush Brush { get; set; } = brush;
-        
-        public void Draw(DrawingCanvas canvas) => canvas.Fill(Brush, new Polygon(Points));
-        
-        public IPath GetBoundsPath()
-            => new Polygon(Points);
-        
-        public IPathCollection ToPaths() => new PathCollection(new Polygon(Points));
+        public PointF[] Points { get; } = [.. points];
+        public Brush Brush { get; } = brush;
+        public IPathCollection Paths { get; } = new PathCollection(new Polygon([.. points]));
+        public IPathCollection BoundsPaths => Paths;
+
+        public void Draw(DrawingCanvas canvas) => canvas.Fill(Brush, Paths);
     }
 }

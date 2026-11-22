@@ -1,11 +1,11 @@
-﻿using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Runtime.InteropServices;
-using System.Linq;
+﻿using MathNet.Spatial.Euclidean;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
-using MathNet.Spatial.Euclidean;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
 
 namespace SpaceEngineersMap
 {
@@ -21,6 +21,7 @@ namespace SpaceEngineersMap
             ushort[][] hmaprows;
             MapMaterial[][] mmaprows;
 
+            Trace.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fffffff}: Getting height map for face {name} from {path}");
             using (var hmap = Image.Load<L16>(Path.Combine(path, name + ".png")))
             {
                 hmaprows = new ushort[hmap.Height + 2][];
@@ -38,6 +39,7 @@ namespace SpaceEngineersMap
                 });
             }
 
+            Trace.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fffffff}: Getting material map for face {name} from {path}");
             using (var mmap = Image.Load<Argb32>(Path.Combine(path, name + "_mat.png")))
             {
                 mmaprows = new MapMaterial[mmap.Height + 2][];
@@ -59,6 +61,8 @@ namespace SpaceEngineersMap
                 });
             }
 
+            Trace.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fffffff}: Finished processing face {name} from {path}");
+
             return new Map
             {
                 Face = MapUtils.GetFace(name),
@@ -78,6 +82,8 @@ namespace SpaceEngineersMap
             var mult = 1024;
             var radius = 50000;
             minMercatorLon *= Math.PI / 180;
+            maxMercatorLon *= Math.PI / 180;
+            transverseMercatorMeridian *= Math.PI / 180;
 
             for (int py = 0; py < heights.Length; py++)
             {
@@ -117,9 +123,9 @@ namespace SpaceEngineersMap
                         }
 
                         pos = new Vector3D(
-                            -lontan * radius,
+                            lontan * radius,
                             Math.Sin(lat) * radius,
-                            Math.Cos(lat) * radius
+                            -Math.Cos(lat) * radius
                         );
 
                         // rotate by transverseMercatorMeridian

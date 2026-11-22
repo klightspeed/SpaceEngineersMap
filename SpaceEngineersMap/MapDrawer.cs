@@ -845,18 +845,18 @@ namespace SpaceEngineersMap
 
         public static RectangleF? GetBounds(List<(DrawingOps.IDrawingOp Op, bool IncludeInBounds, object? info)> ops, RectangleF bounds)
         {
-            var boundsOps = ops.Where(e => e.IncludeInBounds).Select(e => e.Op.GetBoundsPath()).OfType<IPath>().ToList();
+            var boundsOps = ops.Where(e => e.IncludeInBounds).SelectMany(e => e.Op.BoundsPaths).OfType<IPath>().ToList();
 
             var clipPath = new RectanglePolygon(bounds);
             var paths = new PathCollection(boundsOps.Select(e => e.Clip(clipPath)).Where(e => e.Bounds.Width != 0 && e.Bounds.Height != 0));
 
-            if (paths.Bounds.Width == 0 || paths.Bounds.Height == 0)
+            if (paths.Bounds is { Width: > 0, Height: > 0 } clippedBounds)
             {
-                return null;
+                return clippedBounds;
             }
             else
             {
-                return paths.Bounds;
+                return null;
             }
         }
     }

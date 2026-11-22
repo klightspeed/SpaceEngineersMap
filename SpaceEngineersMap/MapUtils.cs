@@ -3,6 +3,7 @@ using SixLabors.Fonts;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Drawing;
 using SixLabors.ImageSharp.Drawing.Processing;
+using SixLabors.ImageSharp.Formats;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
 using System;
@@ -11,9 +12,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
-using System.Text;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 using System.Xml.Linq;
 
 namespace SpaceEngineersMap
@@ -25,6 +26,13 @@ namespace SpaceEngineersMap
         public static string[] Faces { get; } = ["down", "back", "left", "front", "right", "up"];
 
         public static readonly FontCollection Fonts = new FontCollection().AddSystemFonts();
+
+        public static readonly IImageEncoder PngEncoder = new SixLabors.ImageSharp.Formats.Png.PngEncoder
+        {
+            ColorType = SixLabors.ImageSharp.Formats.Png.PngColorType.RgbWithAlpha,
+            CompressionLevel = SixLabors.ImageSharp.Formats.Png.PngCompressionLevel.BestCompression,
+            FilterMethod = SixLabors.ImageSharp.Formats.Png.PngFilterMethod.Adaptive
+        };
 
         public static CubeFace GetFace(string face)
         {
@@ -536,7 +544,7 @@ namespace SpaceEngineersMap
             )
         {
             var x = coords.X * Math.Cos(transverseMercatorMeridian) + coords.Z * Math.Sin(transverseMercatorMeridian);
-            var z = -coords.X * Math.Sin(transverseMercatorMeridian) + coords.Z * Math.Cos(transverseMercatorMeridian);
+            var z = coords.X * Math.Sin(transverseMercatorMeridian) - coords.Z * Math.Cos(transverseMercatorMeridian);
 
             if (coords.Y == 0 && z == 0)
             {
@@ -586,14 +594,27 @@ namespace SpaceEngineersMap
 
             CopyMapEdges(maps);
 
-            var contourmaps = maps.ToDictionary(kvp => GetFace(kvp.Key), kvp => kvp.Value.CreateContourMap(options));
+            Dictionary<CubeFace, Image<Argb32>> contourmaps = [];
 
+            foreach (var map in maps)
+            {
+                Trace.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fffffff}: Creating contour map for {map.Key}");
+                contourmaps[GetFace(map.Key)] = map.Value.CreateContourMap(options);
+                Trace.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fffffff}: Finished creating contour map for {map.Key}");
+            }
+
+            Trace.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fffffff}: Creating Mercator contour map");
             contourmaps[CubeFace.Mercator] = CreateMercatorContourMap(maps, options);
+            Trace.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fffffff}: Finished creating Mercator contour map");
+
             return contourmaps;
         }
 
         public static Image<Argb32> CreateTileMap(Dictionary<CubeFace, Image<Argb32>> maps, CubeFace[][] tiles, Dictionary<CubeFace, Bounds> mapbounds, bool cropmap, bool croptexture, int texturesize)
         {
+            maps = maps.ToDictionary();
+            maps.Remove(CubeFace.Mercator);
+
             var tilewidth = maps.Values.Max(v => v.Width);
             var tileheight = maps.Values.Max(v => v.Height);
             var xtiles = tiles.Max(t => t.Length);
@@ -655,14 +676,41 @@ namespace SpaceEngineersMap
             return bmp;
         }
 
-        public static void SaveBitmap(Image bmp, string filename)
+        public static void SaveBitmap(Image<Argb32> bmp, string filename)
         {
-            if (File.Exists(filename))
+            // Get image hash
+            string? hash = null;
+            bmp.ProcessPixelRows(p =>
             {
-                File.Delete(filename);
+                var sha256 = SHA256.Create();
+                sha256.Initialize();
+
+                for (int i = 0; i < p.Height; i++)
+                {
+                    var row = p.GetRowSpan(i);
+                    var rowhash = SHA256.HashData(MemoryMarshal.AsBytes(row));
+                    sha256.TransformBlock(rowhash, 0, rowhash.Length, null, 0);
+                }
+
+                sha256.TransformFinalBlock([], 0, 0);
+                hash = Convert.ToHexString(sha256.Hash);
+            });
+
+            if (File.Exists(filename + ".sha256"))
+            {
+                var oldhash = File.ReadAllText(filename + ".sha256").Trim();
+
+                if (hash == oldhash)
+                {
+                    Trace.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fffffff}: Skipping save of {filename} (no changes)");
+                    return;
+                }
             }
 
-            bmp.Save(filename);
+            bmp.Save(filename + ".tmp", PngEncoder);
+            File.Move(filename + ".tmp", filename, true);
+
+            File.WriteAllText(filename + ".sha256", hash ?? "");
         }
 
         public static void SaveTextures(Image bmp, string basename, string extension, int texturesize)
@@ -722,6 +770,8 @@ namespace SpaceEngineersMap
                     griddrawer.AddLatLonLines();
                     Trace.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fffffff}: Face {kvp.Key} lat/lon lines for {System.IO.Path.GetFileName(outdir)}");
                     griddrawer.Draw(bmp);
+
+                    Trace.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fffffff}: Face {kvp.Key}: {gridDrawOps.Count} grid draw ops for {System.IO.Path.GetFileName(outdir)}");
 
                     var ovlbmp = new Image<Argb32>(bmp.Width, bmp.Height);
                     ovlmaps[kvp.Key] = ovlbmp;
@@ -795,6 +845,8 @@ namespace SpaceEngineersMap
                         }
                     }
 
+                    Trace.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fffffff}: Face {kvp.Key}: {ovlDrawOps.Count} overlay draw ops for {System.IO.Path.GetFileName(outdir)}");
+
                     MapDrawer.Draw(ovlbmp, ovlDrawOps);
 
                     bmp = bmp.Clone(p => p.DrawImage(ovlbmp, 1.0f));
@@ -830,16 +882,31 @@ namespace SpaceEngineersMap
 
                     gpsbounds[kvp.Key] = mapbounds;
 
-                    if (!opts.CropEnd)
+                    if (!opts.CropEnd && !opts.NoMergedTextures)
                     {
                         SaveBitmap(bmp, System.IO.Path.Combine(outdir, kvp.Key.ToString() + ".png"));
                         Trace.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fffffff}: Face {kvp.Key} map saved for {System.IO.Path.GetFileName(outdir)}");
                     }
 
-                    if (!File.Exists(System.IO.Path.Combine(outdir, kvp.Key.ToString() + "_base.png")))
+                    if (opts.CropEnd && opts.EndMercator && kvp.Key == CubeFace.Mercator)
                     {
-                        SaveBitmap(basemap, System.IO.Path.Combine(outdir, kvp.Key.ToString() + "_base.png"));
-                        Trace.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fffffff}: Face {kvp.Key} base map saved for {System.IO.Path.GetFileName(outdir)}");
+                        var endgps = gpsentlists[kvp.Key].Select(e => e.FirstOrDefault(g => g.Name == endname)).FirstOrDefault();
+
+                        if (endgps != null)
+                        {
+                            var x = (float)(endgps.X + bmp.Width / 2);
+                            var y = (float)(endgps.Y + bmp.Height / 2);
+
+                            if (x >= 0 && x < bmp.Width && y >= 0 && y < bmp.Height)
+                            {
+                                var clip = new Rectangle((int)(x - opts.EndTextureSize / 2), (int)(y - opts.EndTextureSize / 2), opts.EndTextureSize, opts.EndTextureSize);
+                                using var endbmp = new Image<Argb32>(opts.EndTextureSize, opts.EndTextureSize);
+                                endbmp.Mutate(p => p.DrawImage(bmp, foregroundRectangle: clip, 1.0f));
+
+                                SaveBitmap(endbmp, System.IO.Path.Combine(outdir, "endmap.png"));
+                                Trace.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fffffff}: End map saved for {System.IO.Path.GetFileName(outdir)}");
+                            }
+                        }
                     }
 
                     SaveBitmap(ovlbmp, System.IO.Path.Combine(outdir, kvp.Key.ToString() + "_overlay.png"));
@@ -850,20 +917,18 @@ namespace SpaceEngineersMap
                 SaveBitmap(ovltilebmp, System.IO.Path.Combine(outdir, "tilemap_overlay.png"));
                 Trace.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fffffff}: Tile overlay map saved for {System.IO.Path.GetFileName(outdir)}");
 
-                if (!File.Exists(System.IO.Path.Combine(outdir, "tilemap_base.png")))
-                {
-                    basetilebmp = MapUtils.CreateTileMap(basemaps, opts.TileFaces, gpsbounds, false, false, segments.Length != 1 ? opts.FullMapTextureSize : opts.EpisodeTextureSize);
-                    SaveBitmap(basetilebmp, System.IO.Path.Combine(outdir, "tilemap_base.png"));
-                    Trace.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fffffff}: Tile base map saved for {System.IO.Path.GetFileName(outdir)}");
-                }
+                basetilebmp = MapUtils.CreateTileMap(basemaps, opts.TileFaces, gpsbounds, false, false, segments.Length != 1 ? opts.FullMapTextureSize : opts.EpisodeTextureSize);
+                SaveBitmap(basetilebmp, System.IO.Path.Combine(outdir, "tilemap_base.png"));
+                Trace.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fffffff}: Tile base map saved for {System.IO.Path.GetFileName(outdir)}");
 
-                if (opts.CropEnd)
+                if (opts.CropEnd && !opts.EndMercator)
                 {
                     tilebmp = MapUtils.CreateTileMap(maps, opts.TileFaces, gpsbounds, false, opts.CropTexture, opts.EndTextureSize);
                     SaveBitmap(tilebmp, System.IO.Path.Combine(outdir, "endmap.png"));
                     Trace.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fffffff}: End map saved for {System.IO.Path.GetFileName(outdir)}");
                 }
-                else
+
+                if (!opts.CropEnd && !opts.NoMergedTextures)
                 {
                     tilebmp = MapUtils.CreateTileMap(maps, opts.TileFaces, gpsbounds, opts.CropTileMap, opts.CropTexture, segments.Length != 1 ? opts.FullMapTextureSize : opts.EpisodeTextureSize);
 
@@ -897,6 +962,16 @@ namespace SpaceEngineersMap
                 {
                     kvp.Value.Dispose();
                 }
+            }
+        }
+
+        public static void SaveBaseMaps(Dictionary<CubeFace, Image<Argb32>> contourmaps, string outdir)
+        {
+            foreach (var kvp in contourmaps)
+            {
+                using var bmp = kvp.Value.Clone();
+                SaveBitmap(bmp, System.IO.Path.Combine(outdir, kvp.Key.ToString() + "_base.png"));
+                Trace.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fffffff}: Face {kvp.Key} base map saved for {System.IO.Path.GetFileName(outdir)}");
             }
         }
 

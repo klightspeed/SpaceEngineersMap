@@ -5,17 +5,15 @@ namespace SpaceEngineersMap.DrawingOps
 {
     public class FilledEllipse(Brush brush, float cx, float cy, float rx, float ry) : IDrawingOp
     {
-        public float CX { get; set; } = cx;
-        public float CY { get; set; } = cy;
-        public float RX { get; set; } = rx;
-        public float RY { get; set; } = ry;
-        public Brush Brush { get; set; } = brush;
+        public float CX { get; } = cx;
+        public float CY { get; } = cy;
+        public float RX { get; } = rx;
+        public float RY { get; } = ry;
+        public Brush Brush { get; } = brush;
         
-        public void Draw(DrawingCanvas canvas) => canvas.Fill(Brush, new EllipsePolygon(CX, CY, RX, RY));
-        
-        public IPath GetBoundsPath()
-            => new EllipsePolygon(CX, CY, RX, RY);
-        
-        public IPathCollection ToPaths() => new PathCollection(new EllipsePolygon(CX, CY, RX, RY));
+        public IPathCollection Paths { get; } = new PathCollection(new EllipsePolygon(cx, cy, rx, ry));
+        public IPathCollection BoundsPaths => Paths;
+
+        public void Draw(DrawingCanvas canvas) => canvas.Fill(Brush, Paths);
     }
 }

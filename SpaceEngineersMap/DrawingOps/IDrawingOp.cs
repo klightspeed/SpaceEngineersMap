@@ -5,8 +5,8 @@ namespace SpaceEngineersMap.DrawingOps
 {
     public interface IDrawingOp
     {
+        IPathCollection Paths { get; }
+        IPathCollection BoundsPaths { get; }
         void Draw(DrawingCanvas canvas);
-        IPath GetBoundsPath();
-        IPathCollection ToPaths();
     }
 }

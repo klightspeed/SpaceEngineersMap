@@ -5,17 +5,15 @@ namespace SpaceEngineersMap.DrawingOps
 {
     public class Rectangle(Pen pen, float x, float y, float width, float height) : IDrawingOp
     {
-        public float X { get; set; } = x;
-        public float Y { get; set; } = y;
-        public float Width { get; set; } = width;
-        public float Height { get; set; } = height;
-        public Pen Pen { get; set; } = pen;
+        public float X { get; } = x;
+        public float Y { get; } = y;
+        public float Width { get; } = width;
+        public float Height { get; } = height;
+        public Pen Pen { get; } = pen;
 
-        public void Draw(DrawingCanvas canvas) => canvas.Draw(Pen, new RectanglePolygon(X, Y, Width, Height));
-        
-        public IPath GetBoundsPath()
-            => new RectanglePolygon(X, Y, Width, Height).GenerateOutline(Pen.StrokeWidth);
+        public IPathCollection Paths { get; } = new PathCollection(new RectanglePolygon(x, y, width, height));
+        public IPathCollection BoundsPaths { get; } = new PathCollection(new RectanglePolygon(x, y, width, height).GenerateOutline(pen.StrokeWidth, pen.StrokeOptions));
 
-        public IPathCollection ToPaths() => new PathCollection(new RectanglePolygon(X, Y, Width, Height));
+        public void Draw(DrawingCanvas canvas) => canvas.Draw(Pen, Paths);
     }
 }

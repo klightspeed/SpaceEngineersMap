@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Runtime;
 using System.Xml.Linq;
 
 namespace SpaceEngineersMap
@@ -23,6 +24,7 @@ namespace SpaceEngineersMap
         public bool CropTileMap { get; set; }
         public bool CropTexture { get; set; }
         public bool CropEnd { get; set; }
+        public bool EndMercator { get; set; }
         public bool OnSave { get; set; }
         public bool Rotate45 { get; set; }
         public bool ContourLines { get; set; } = true;
@@ -40,6 +42,7 @@ namespace SpaceEngineersMap
         public bool TransverseMercator { get; set; } = false;
         public double TransverseMercatorMeridian { get; set; } = 0;
         public bool NorthIsYMinus { get; set; } = false;
+        public bool NoMergedTextures { get; set; } = false;
         public CubeFace[][] TileFaces { get; set; } = [];
         public Dictionary<CubeFace, RotateFlipType> FaceRotations { get; set; } = [];
         public Vector3D PlanetPosition { get; set; } = new Vector3D(0, 0, 0);
@@ -81,13 +84,13 @@ namespace SpaceEngineersMap
                         && double.TryParse(yval, out var y)
                         && positionElement.Attribute("z")?.Value is string zval
                         && double.TryParse(zval, out var z)
-                        && orientationElement.Attribute("W")?.Value is string rwval
+                        && orientationElement.Element("W")?.Value is string rwval
                         && double.TryParse(rwval, out var rw)
-                        && orientationElement.Attribute("X")?.Value is string rxval
+                        && orientationElement.Element("X")?.Value is string rxval
                         && double.TryParse(rxval, out var rx)
-                        && orientationElement.Attribute("Y")?.Value is string ryval
+                        && orientationElement.Element("Y")?.Value is string ryval
                         && double.TryParse(ryval, out var ry)
-                        && orientationElement.Attribute("Z")?.Value is string rzval
+                        && orientationElement.Element("Z")?.Value is string rzval
                         && double.TryParse(rzval, out var rz))
                     {
                         double size = 128;
@@ -183,7 +186,7 @@ namespace SpaceEngineersMap
             }
         }
 
-        public static SEMapOptions FromArguments(string[] args)
+        public static SEMapOptions FromArguments(ReadOnlySpan<string> args)
         {
             var opts = new SEMapOptions
             {
@@ -217,180 +220,260 @@ namespace SpaceEngineersMap
 
             var chapterparts = new List<string>();
 
-            for (int i = 0; i < args.Length; i++)
+            while (args.Length > 0)
             {
-                if (args[i] == "--savedir" && i < args.Length - 1)
+                switch (args)
                 {
-                    opts.SaveDirectory = args[i + 1];
-                    i++;
-                }
-                else if (args[i] == "--contentdir" && i < args.Length - 1)
-                {
-                    opts.ContentDirectory = args[i + 1];
-                    i++;
-                }
-                else if (args[i] == "--workshopdir" && i < args.Length - 1)
-                {
-                    opts.WorkshopDirectory = args[i + 1];
-                    i++;
-                }
-                else if (args[i] == "--planetname" && i < args.Length - 1)
-                {
-                    opts.PlanetName = args[i + 1];
-                    i++;
-                }
-                else if (args[i] == "--outdir" && i < args.Length - 1)
-                {
-                    opts.OutputDirectory = args[i + 1];
-                    i++;
-                }
-                else if (args[i] == "--chapter" && i < args.Length - 1)
-                {
-                    chapterparts.Add(args[i + 1]);
-                    i++;
-                }
-                else if (args[i] == "--tile" && i < args.Length - 1)
-                {
-                    opts.TileFaces = [.. args[i + 1].Split(',').Select(p => p.Split(':').Select(f => MapUtils.GetFace(f)).ToArray())];
-                    i++;
-                }
-                else if (args[i] == "--rotate" && i < args.Length - 1)
-                {
-                    var rots = args[i + 1].Split(',');
-                    foreach (var xrot in rots)
-                    {
-                        var rot = xrot.Split(':');
-                        var face = MapUtils.GetFace(rot[0]);
-                        switch (rot[1])
+                    case ["--savedir" or "--save-dir", var savedir, ..]:
+                        opts.SaveDirectory = savedir;
+                        args = args[2..];
+                        break;
+                    case ["--contentdir" or "--content-dir", var contentdir, ..]:
+                        opts.ContentDirectory = contentdir;
+                        args = args[2..];
+                        break;
+                    case ["--workshopdir" or "--workshop-dir", var workshopdir, ..]:
+                        opts.WorkshopDirectory = workshopdir;
+                        args = args[2..];
+                        break;
+                    case ["--planetname" or "--planet-name", var planetname, ..]:
+                        opts.PlanetName = planetname;
+                        args = args[2..];
+                        break;
+                    case ["--outdir" or "--out-dir", var outdir, ..]:
+                        opts.OutputDirectory = outdir;
+                        args = args[2..];
+                        break;
+                    case ["--chapter", var chapterpart, ..]:
+                        chapterparts.Add(chapterpart);
+                        args = args[2..];
+                        break;
+                    case ["--tile", var tileFacesArg, ..]:
+                        var tileFaces = new List<List<CubeFace>>();
+
+                        foreach (var tileFaceRow in tileFacesArg.Split(','))
                         {
-                            case "0":
-                                opts.FaceRotations[face] = RotateFlipType.RotateNoneFlipNone;
-                                break;
-                            case "cw":
-                            case "90":
-                                opts.FaceRotations[face] = RotateFlipType.Rotate90FlipNone;
-                                break;
-                            case "ccw":
-                            case "270":
-                                opts.FaceRotations[face] = RotateFlipType.Rotate270FlipNone;
-                                break;
-                            case "180":
-                                opts.FaceRotations[face] = RotateFlipType.Rotate180FlipNone;
-                                break;
+                            var faces = new List<CubeFace>();
+
+                            foreach (var faceStr in tileFaceRow.Split(':'))
+                            {
+                                var face = MapUtils.GetFace(faceStr);
+
+                                if (face is CubeFace.None or CubeFace.Mercator && faceStr is not ("" or "None"))
+                                {
+                                    Console.WriteLine($"Invalid face: {faceStr}");
+                                    Console.WriteLine("Expected empty or one of: Up, Down, Left, Right, Front, Back, None");
+                                    opts.ShowHelp = true;
+                                    return opts;
+                                }
+
+                                faces.Add(face);
+                            }
+
+                            tileFaces.Add(faces);
                         }
-                    }
-                    i++;
-                }
-                else if (args[i] == "--crop")
-                {
-                    opts.CropTileMap = true;
-                }
-                else if (args[i] == "--croptexture")
-                {
-                    opts.CropTexture = true;
-                }
-                else if (args[i] == "--includeauxtravels")
-                {
-                    opts.IncludeAuxTravels = true;
-                }
-                else if (args[i] == "--rotate45")
-                {
-                    opts.Rotate45 = true;
-                }
-                else if (args[i] == "--transverse")
-                {
-                    opts.TransverseMercator = true;
-                }
-                else if (args[i] == "--texturesize" && i < args.Length - 1)
-                {
-                    opts.EpisodeTextureSize = Int32.Parse(args[i + 1]);
-                    i++;
-                }
-                else if (args[i] == "--fullmaptexturesize" && i < args.Length - 1)
-                {
-                    opts.FullMapTextureSize = Int32.Parse(args[i + 1]);
-                    i++;
-                }
-                else if (args[i] == "--cropend")
-                {
-                    opts.CropEnd = true;
-                }
-                else if (args[i] == "--endsize" && i < args.Length - 1)
-                {
-                    opts.EndTextureSize = Int32.Parse(args[i + 1]);
-                    i++;
-                }
-                else if (args[i] == "--sealevel" && i < args.Length - 1)
-                {
-                    opts.PlanetSeaLevel = Double.Parse(args[i + 1]);
-                    i++;
-                }
-                else if (args[i] == "--onsave")
-                {
-                    opts.OnSave = true;
-                }
-                else if (args[i] == "--contourlines")
-                {
-                    opts.ContourLines = true;
-                }
-                else if (args[i] == "--nocontourlines")
-                {
-                    opts.ContourLines = false;
-                }
-                else if (args[i] == "--slopeshading")
-                {
-                    opts.SlopeShading = true;
-                }
-                else if (args[i] == "--noslopeshading")
-                {
-                    opts.SlopeShading = false;
-                }
-                else if (args[i] == "--reliefshading")
-                {
-                    opts.ReliefShading = true;
-                }
-                else if (args[i] == "--noreliefshading")
-                {
-                    opts.ReliefShading = false;
-                }
-                else if (args[i] == "--minlon" && i < args.Length - 1)
-                {
-                    opts.MinMercatorLongitude = double.Parse(args[i + 1]);
-                    i++;
-                }
-                else if (args[i] == "--maxlon" && i < args.Length - 1)
-                {
-                    opts.MaxMercatorLongitude = double.Parse(args[i + 1]);
-                    i++;
-                }
-                else if (args[i] == "--meridian" && i < args.Length - 1)
-                {
-                    opts.TransverseMercatorMeridian = double.Parse(args[i + 1]);
-                    i++;
-                }
-                else if (args[i] == "--north" && i < args.Length - 1)
-                {
-                    opts.NorthIsYMinus = args[i + 1] == "up" || args[i + 1] == "Y-";
-                    i++;
-                }
-                else if (args[i] == "--help" || args[i] == "/?")
-                {
-                    opts.ShowHelp = true;
-                    break;
-                }
-                else if (Directory.Exists(args[i]))
-                {
-                    opts.SaveDirectory = args[i];
-                }
-                else if (File.Exists(args[i]))
-                {
-                    opts.SaveDirectory = Path.GetDirectoryName(args[i]);
-                }
-                else
-                {
-                    Console.WriteLine($"Unrecognised option {args[i]}");
-                    opts.ShowHelp = true;
-                    break;
+
+                        opts.TileFaces = [.. tileFaces.Select(e => e.ToArray())];
+                        args = args[2..];
+                        break;
+                    case ["--rotate", var rotatefaces, ..]:
+                        var rots = rotatefaces.Split(',');
+                        foreach (var xrot in rots)
+                        {
+                            var rot = xrot.Split(':');
+                            var face = MapUtils.GetFace(rot[0]);
+
+                            if (face is CubeFace.None or CubeFace.Mercator)
+                            {
+                                Console.WriteLine($"Invalid face for rotation: {rot[0]}");
+                                Console.WriteLine("Expected one of: Up, Down, Left, Right, Front, Back");
+                                opts.ShowHelp = true;
+                                return opts;
+                            }
+
+                            switch (rot[1])
+                            {
+                                case "0" or "":
+                                    opts.FaceRotations[face] = RotateFlipType.RotateNoneFlipNone;
+                                    break;
+                                case "cw" or "clockwise" or "90":
+                                    opts.FaceRotations[face] = RotateFlipType.Rotate90FlipNone;
+                                    break;
+                                case "ccw" or "counterclockwise" or "270":
+                                    opts.FaceRotations[face] = RotateFlipType.Rotate270FlipNone;
+                                    break;
+                                case "180":
+                                    opts.FaceRotations[face] = RotateFlipType.Rotate180FlipNone;
+                                    break;
+                                default:
+                                    Console.WriteLine($"Invalid rotation for face {rot[0]}: {rot[1]}");
+                                    Console.WriteLine("Expected one of: 0, 90, 180, 270, cw, ccw, clockwise, counterclockwise");
+                                    opts.ShowHelp = true;
+                                    return opts;
+                            }
+                        }
+                        args = args[2..];
+                        break;
+                    case ["--crop", ..]:
+                        opts.CropTileMap = true;
+                        args = args[1..];
+                        break;
+                    case ["--croptexture" or "--crop-texture", ..]:
+                        opts.CropTexture = true;
+                        args = args[1..];
+                        break;
+                    case ["--includeauxtravels" or "--include-aux-travels", ..]:
+                        opts.IncludeAuxTravels = true;
+                        args = args[1..];
+                        break;
+                    case ["--rotate45", ..]:
+                        opts.Rotate45 = true;
+                        args = args[1..];
+                        break;
+                    case ["--transverse" or "--transverse-mercator", ..]:
+                        opts.TransverseMercator = true;
+                        args = args[1..];
+                        break;
+                    case ["--texturesize" or "--texture-size", var textureSizeArg, ..]:
+                        if (!int.TryParse(textureSizeArg, out var textureSize) || textureSize <= 0)
+                        {
+                            Console.WriteLine($"Invalid texture size: {textureSizeArg}");
+                            opts.ShowHelp = true;
+                            return opts;
+                        }
+
+                        opts.EpisodeTextureSize = textureSize;
+                        args = args[2..];
+                        break;
+                    case ["--fullmaptexturesize" or "--full-map-texture-size", var fullMapTextureSizeArg, ..]:
+                        if (!int.TryParse(fullMapTextureSizeArg, out var fullMapTextureSize) || fullMapTextureSize <= 0)
+                        {
+                            Console.WriteLine($"Invalid full map texture size: {fullMapTextureSizeArg}");
+                            opts.ShowHelp = true;
+                            return opts;
+                        }
+
+                        opts.FullMapTextureSize = fullMapTextureSize;
+                        args = args[2..];
+                        break;
+                    case ["--cropend" or "--crop-end", ..]:
+                        opts.CropEnd = true;
+                        args = args[1..];
+                        break;
+                    case ["--endmercator" or "--end-mercator", ..]:
+                        opts.EndMercator = true;
+                        args = args[1..];
+                        break;
+                    case ["--endsize" or "--end-size", var endSizeArg, ..]:
+                        if (!int.TryParse(endSizeArg, out var endTextureSize) || endTextureSize <= 0)
+                        {
+                            Console.WriteLine($"Invalid end texture size: {endSizeArg}");
+                            opts.ShowHelp = true;
+                            return opts;
+                        }
+
+                        opts.EndTextureSize = endTextureSize;
+                        args = args[2..];
+                        break;
+                    case ["--sealevel" or "--sea-level", var seaLevelArg, ..]:
+                        if (!double.TryParse(seaLevelArg, out var sl))
+                        {
+                            Console.WriteLine($"Invalid sea level: {seaLevelArg}");
+                            opts.ShowHelp = true;
+                            return opts;
+                        }
+
+                        opts.PlanetSeaLevel = sl;
+                        args = args[2..];
+                        break;
+                    case ["--onsave" or "--on-save", ..]:
+                        opts.OnSave = true;
+                        args = args[1..];
+                        break;
+                    case ["--contourlines" or "--contour-lines", ..]:
+                        opts.ContourLines = true;
+                        args = args[1..];
+                        break;
+                    case ["--nocontourlines" or "--no-contour-lines", ..]:
+                        opts.ContourLines = false;
+                        args = args[1..];
+                        break;
+                    case ["--slopeshading" or "--slope-shading", ..]:
+                        opts.SlopeShading = true;
+                        args = args[1..];
+                        break;
+                    case ["--noslopeshading" or "--no-slope-shading", ..]:
+                        opts.SlopeShading = false;
+                        args = args[1..];
+                        break;
+                    case ["--reliefshading" or "--relief-shading", ..]:
+                        opts.ReliefShading = true;
+                        args = args[1..];
+                        break;
+                    case ["--noreliefshading" or "--no-relief-shading", ..]:
+                        opts.ReliefShading = false;
+                        args = args[1..];
+                        break;
+                    case ["--nomergedtextures" or "--no-merged-textures", ..]:
+                        opts.NoMergedTextures = true;
+                        args = args[1..];
+                        break;
+                    case ["--minlon" or "--min-lon", var minLonArg, ..]:
+                        if (!double.TryParse(minLonArg, out var minlon))
+                        {
+                            Console.WriteLine($"Invalid minimum longitude: {minLonArg}");
+                            opts.ShowHelp = true;
+                            return opts;
+                        }
+
+                        opts.MinMercatorLongitude = minlon;
+                        args = args[2..];
+                        break;
+                    case ["--maxlon" or "--max-lon", var maxLonArg, ..]:
+                        if (!double.TryParse(maxLonArg, out var maxlon))
+                        {
+                            Console.WriteLine($"Invalid maximum longitude: {maxLonArg}");
+                            opts.ShowHelp = true;
+                            return opts;
+                        }
+
+                        opts.MaxMercatorLongitude = maxlon;
+                        args = args[2..];
+                        break;
+                    case ["--meridian" or "--transverse-mercator-meridian", var meridianArg, ..]:
+                        if (!double.TryParse(meridianArg, out var meridian))
+                        {
+                            Console.WriteLine($"Invalid meridian: {meridianArg}");
+                            opts.ShowHelp = true;
+                            return opts;
+                        }
+
+                        opts.TransverseMercatorMeridian = meridian;
+                        args = args[2..];
+                        break;
+                    case ["--north", var northArg, ..]:
+                        opts.NorthIsYMinus = northArg is "up" or "Y-";
+                        args = args[2..];
+                        break;
+                    case ["--north-is-y-minus", ..]:
+                        opts.NorthIsYMinus = true;
+                        args = args[1..];
+                        break;
+                    case ["--help" or "-h" or "/?", ..]:
+                        opts.ShowHelp = true;
+                        return opts;
+                    case [string dirname, ..] when Directory.Exists(dirname):
+                        opts.SaveDirectory = dirname;
+                        args = args[1..];
+                        break;
+                    case [string filename, ..] when File.Exists(filename):
+                        opts.SaveDirectory = Path.GetDirectoryName(filename);
+                        args = args[1..];
+                        break;
+                    default:
+                        Console.WriteLine($"Unrecognised option {args[0]}");
+                        opts.ShowHelp = true;
+                        return opts;
                 }
             }
 

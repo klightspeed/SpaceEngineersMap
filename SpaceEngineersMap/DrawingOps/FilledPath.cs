@@ -5,14 +5,10 @@ namespace SpaceEngineersMap.DrawingOps
 {
     public class FilledPath(Brush brush, IPathCollection path) : IDrawingOp
     {
-        public IPathCollection Path { get; set; } = path;
-        public Brush Brush { get; set; } = brush;
-        
-        public void Draw(DrawingCanvas canvas) => canvas.Fill(Brush, Path);
-        
-        public IPath GetBoundsPath()
-            => new RectanglePolygon(Path.Bounds);
-        
-        public IPathCollection ToPaths() => Path;
+        public Brush Brush { get; } = brush;
+        public IPathCollection Paths { get; } = path;
+        public IPathCollection BoundsPaths => Paths;
+
+        public void Draw(DrawingCanvas canvas) => canvas.Fill(Brush, Paths);
     }
 }

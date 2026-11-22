@@ -383,6 +383,7 @@ namespace SpaceEngineersMap
 
             Console.WriteLine("Creating contour maps");
             var contourmaps = MapUtils.GetContourMaps(opts);
+            MapUtils.SaveBaseMaps(contourmaps, opts.OutputDirectory);
             DateTime filesavetime = File.GetLastWriteTimeUtc(Path.Combine(opts.SaveDirectory, "Sandbox.sbc"));
 
             do
