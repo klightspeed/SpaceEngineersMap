@@ -7,6 +7,7 @@ using SixLabors.ImageSharp.Formats;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -682,18 +683,27 @@ namespace SpaceEngineersMap
             string? hash = null;
             bmp.ProcessPixelRows(p =>
             {
-                var sha256 = SHA256.Create();
-                sha256.Initialize();
+                using var sha256 = SHA256.Create();
+                var rowData = ArrayPool<byte>.Shared.Rent(p.Width * Unsafe.SizeOf<Argb32>());
 
-                for (int i = 0; i < p.Height; i++)
+                try
                 {
-                    var row = p.GetRowSpan(i);
-                    var rowhash = SHA256.HashData(MemoryMarshal.AsBytes(row));
-                    sha256.TransformBlock(rowhash, 0, rowhash.Length, null, 0);
-                }
+                    sha256.Initialize();
 
-                sha256.TransformFinalBlock([], 0, 0);
-                hash = Convert.ToHexString(sha256.Hash);
+                    for (int i = 0; i < p.Height; i++)
+                    {
+                        var row = p.GetRowSpan(i);
+                        MemoryMarshal.AsBytes(row).CopyTo(rowData);
+                        sha256.TransformBlock(rowData, 0, p.Width * Unsafe.SizeOf<Argb32>(), null, 0);
+                    }
+
+                    sha256.TransformFinalBlock([], 0, 0);
+                    hash = Convert.ToHexString(sha256.Hash!);
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(rowData);
+                }
             });
 
             if (File.Exists(filename + ".sha256"))
