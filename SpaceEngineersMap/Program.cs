@@ -381,6 +381,11 @@ namespace SpaceEngineersMap
                 return;
             }
 
+            if (!Directory.Exists(opts.OutputDirectory))
+            {
+                Directory.CreateDirectory(opts.OutputDirectory);
+            }
+
             Console.WriteLine("Creating contour maps");
             var contourmaps = MapUtils.GetContourMaps(opts);
             MapUtils.SaveBaseMaps(contourmaps, opts.OutputDirectory);
