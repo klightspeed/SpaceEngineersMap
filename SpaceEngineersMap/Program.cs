@@ -1,4 +1,6 @@
 ﻿using MathNet.Spatial.Euclidean;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -351,7 +353,7 @@ namespace SpaceEngineersMap
                 var lastsave = File.GetLastWriteTimeUtc(Path.Combine(path, "Sandbox.sbc"));
                 var configsave = File.GetLastWriteTimeUtc(Path.Combine(path, "Sandbox_config.sbc"));
 
-                if (lastsave != filesavetime && configsave > lastsave)
+                if (lastsave != filesavetime)
                 {
                     filesavetime = lastsave;
                     return true;
@@ -370,16 +372,32 @@ namespace SpaceEngineersMap
 
         static void Main(string[] args)
         {
-            var opts = SEMapOptions.FromArguments(args);
+            var builder = Host.CreateApplicationBuilder();
 
-            opts.SaveDirectory ??= Environment.CurrentDirectory;
-            opts.OutputDirectory ??= Environment.CurrentDirectory;
+            try
+            {
+                builder.Services.AddOptions<SEMapOptions>()
+                                .BindConfiguration("SEMapOptions")
+                                .Configure(opts => SEMapOptions.FillFromArguments(opts, args));
+            }
+            catch (SEMapOptions.InvalidArgumentException ex)
+            {
+                Console.WriteLine($"Error: {ex.Message}");
+                ShowHelp();
+                return;
+            }
+
+            var host = builder.Build();
+            var opts = host.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<SEMapOptions>>().Value;
 
             if (opts.ShowHelp == true || opts.ContentDirectory == null)
             {
                 ShowHelp();
                 return;
             }
+
+            opts.SaveDirectory ??= Environment.CurrentDirectory;
+            opts.OutputDirectory ??= Environment.CurrentDirectory;
 
             if (!Directory.Exists(opts.OutputDirectory))
             {

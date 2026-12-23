@@ -1,10 +1,9 @@
 ﻿using MathNet.Spatial.Euclidean;
+using SixLabors.ImageSharp;
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.IO;
 using System.Linq;
-using System.Runtime;
 using System.Xml.Linq;
 
 namespace SpaceEngineersMap
@@ -12,40 +11,88 @@ namespace SpaceEngineersMap
     public class SEMapOptions
     {
         public string? SaveDirectory { get; set; }
+
         public string? ContentDirectory { get; set; }
+
         public string? OutputDirectory { get; set; }
+
         public string? WorkshopDirectory { get; set; }
+
         public string PlanetName { get; set; } = "EarthLike";
+
         public long PlanetEntityId { get; set; }
+
         public string? PlanetDataDirectory { get; set; }
+
         public string? PlanetDirectory { get; set; }
+
         public string[] ChapterParts { get; set; } = [];
+
         public bool ShowHelp { get; set; }
+
         public bool CropTileMap { get; set; }
+
         public bool CropTexture { get; set; }
+
         public bool CropEnd { get; set; }
+
         public bool EndMercator { get; set; }
+
         public bool OnSave { get; set; }
+
         public bool Rotate45 { get; set; }
+
         public bool ContourLines { get; set; } = true;
+
         public bool SlopeShading { get; set; } = false;
+
         public bool ReliefShading { get; set; } = false;
+
         public bool IncludeAuxTravels { get; set; } = false;
+
         public int EndTextureSize { get; set; } = 256;
+
         public int EpisodeTextureSize { get; set; } = 512;
+
         public int FullMapTextureSize { get; set; } = 1024;
+
         public double PlanetSeaLevel { get; set; } = 0;
+
         public double PlanetMinRadius { get; set; } = 59400;
+
         public double PlanetMaxRadius { get; set; } = 67200;
+
         public double MinMercatorLongitude { get; set; } = -180;
+
         public double MaxMercatorLongitude { get; set; } = 180;
+
         public bool TransverseMercator { get; set; } = false;
+
         public double TransverseMercatorMeridian { get; set; } = 0;
+
         public bool NorthIsYMinus { get; set; } = false;
+
         public bool NoMergedTextures { get; set; } = false;
+
+        public Dictionary<string, Color> TravelColours { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public Dictionary<string, Color> AltTravelColours { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
         public CubeFace[][] TileFaces { get; set; } = [];
-        public Dictionary<CubeFace, RotateFlipType> FaceRotations { get; set; } = [];
+
+        public Dictionary<CubeFace, RotateFlipType> FaceRotations { get; set; } = new()
+        {
+            [CubeFace.Up] = RotateFlipType.Rotate270FlipNone,
+            [CubeFace.Down] = RotateFlipType.Rotate270FlipNone,
+            [CubeFace.Left] = RotateFlipType.Rotate180FlipNone,
+            [CubeFace.Front] = RotateFlipType.Rotate180FlipNone,
+            [CubeFace.Right] = RotateFlipType.Rotate180FlipNone,
+            [CubeFace.Back] = RotateFlipType.Rotate180FlipNone,
+            [CubeFace.Mercator] = RotateFlipType.RotateNoneFlipNone
+        };
+
         public Vector3D PlanetPosition { get; set; } = new Vector3D(0, 0, 0);
+
         public Quaternion PlanetRotation { get; set; } = new Quaternion(1, 0, 0, 0);
 
         private static readonly XNamespace xsi = "http://www.w3.org/2001/XMLSchema-instance";
@@ -186,38 +233,10 @@ namespace SpaceEngineersMap
             }
         }
 
-        public static SEMapOptions FromArguments(ReadOnlySpan<string> args)
-        {
-            var opts = new SEMapOptions
-            {
-                SaveDirectory = null,
-                ContentDirectory = null,
-                OutputDirectory = null,
-                ShowHelp = false,
-                CropTileMap = false,
-                CropTexture = false,
-                Rotate45 = false,
-                ChapterParts = [],
-                TransverseMercator = false,
-                TransverseMercatorMeridian = 0,
-                TileFaces =
-                [
-                    [CubeFace.None, CubeFace.Down, CubeFace.None, CubeFace.None],
-                    [CubeFace.Back, CubeFace.Right, CubeFace.Front, CubeFace.Left],
-                    [CubeFace.None, CubeFace.Up, CubeFace.None, CubeFace.None]
-                ],
-                FaceRotations = new Dictionary<CubeFace, RotateFlipType>
-                {
-                    [CubeFace.Up] = RotateFlipType.Rotate270FlipNone,
-                    [CubeFace.Down] = RotateFlipType.Rotate270FlipNone,
-                    [CubeFace.Left] = RotateFlipType.Rotate180FlipNone,
-                    [CubeFace.Front] = RotateFlipType.Rotate180FlipNone,
-                    [CubeFace.Right] = RotateFlipType.Rotate180FlipNone,
-                    [CubeFace.Back] = RotateFlipType.Rotate180FlipNone,
-                    [CubeFace.Mercator] = RotateFlipType.RotateNoneFlipNone
-                }
-            };
+        public class InvalidArgumentException(string message) : Exception(message);
 
+        public static SEMapOptions FillFromArguments(SEMapOptions opts, ReadOnlySpan<string> args)
+        {
             var chapterparts = new List<string>();
 
             while (args.Length > 0)
@@ -261,10 +280,7 @@ namespace SpaceEngineersMap
 
                                 if (face is CubeFace.None or CubeFace.Mercator && faceStr is not ("" or "None"))
                                 {
-                                    Console.WriteLine($"Invalid face: {faceStr}");
-                                    Console.WriteLine("Expected empty or one of: Up, Down, Left, Right, Front, Back, None");
-                                    opts.ShowHelp = true;
-                                    return opts;
+                                    throw new InvalidArgumentException($"Invalid face: {faceStr}. Expected empty or one of: Up, Down, Left, Right, Front, Back, None");
                                 }
 
                                 faces.Add(face);
@@ -285,33 +301,19 @@ namespace SpaceEngineersMap
 
                             if (face is CubeFace.None or CubeFace.Mercator)
                             {
-                                Console.WriteLine($"Invalid face for rotation: {rot[0]}");
-                                Console.WriteLine("Expected one of: Up, Down, Left, Right, Front, Back");
-                                opts.ShowHelp = true;
-                                return opts;
+                                throw new InvalidArgumentException($"Invalid face for rotation: {rot[0]}. Expected one of: Up, Down, Left, Right, Front, Back");
                             }
 
-                            switch (rot[1])
+                            opts.FaceRotations[face] = rot[1] switch
                             {
-                                case "0" or "":
-                                    opts.FaceRotations[face] = RotateFlipType.RotateNoneFlipNone;
-                                    break;
-                                case "cw" or "clockwise" or "90":
-                                    opts.FaceRotations[face] = RotateFlipType.Rotate90FlipNone;
-                                    break;
-                                case "ccw" or "counterclockwise" or "270":
-                                    opts.FaceRotations[face] = RotateFlipType.Rotate270FlipNone;
-                                    break;
-                                case "180":
-                                    opts.FaceRotations[face] = RotateFlipType.Rotate180FlipNone;
-                                    break;
-                                default:
-                                    Console.WriteLine($"Invalid rotation for face {rot[0]}: {rot[1]}");
-                                    Console.WriteLine("Expected one of: 0, 90, 180, 270, cw, ccw, clockwise, counterclockwise");
-                                    opts.ShowHelp = true;
-                                    return opts;
-                            }
+                                "0" or "" => RotateFlipType.RotateNoneFlipNone,
+                                "cw" or "clockwise" or "90" => RotateFlipType.Rotate90FlipNone,
+                                "ccw" or "counterclockwise" or "270" => RotateFlipType.Rotate270FlipNone,
+                                "180" => RotateFlipType.Rotate180FlipNone,
+                                _ => throw new InvalidArgumentException($"Invalid rotation for face {rot[0]}: {rot[1]}. Expected one of: 0, 90, 180, 270, cw, ccw, clockwise, counterclockwise"),
+                            };
                         }
+
                         args = args[2..];
                         break;
                     case ["--crop", ..]:
@@ -337,9 +339,7 @@ namespace SpaceEngineersMap
                     case ["--texturesize" or "--texture-size", var textureSizeArg, ..]:
                         if (!int.TryParse(textureSizeArg, out var textureSize) || textureSize <= 0)
                         {
-                            Console.WriteLine($"Invalid texture size: {textureSizeArg}");
-                            opts.ShowHelp = true;
-                            return opts;
+                            throw new InvalidArgumentException($"Invalid texture size: {textureSizeArg}");
                         }
 
                         opts.EpisodeTextureSize = textureSize;
@@ -348,9 +348,7 @@ namespace SpaceEngineersMap
                     case ["--fullmaptexturesize" or "--full-map-texture-size", var fullMapTextureSizeArg, ..]:
                         if (!int.TryParse(fullMapTextureSizeArg, out var fullMapTextureSize) || fullMapTextureSize <= 0)
                         {
-                            Console.WriteLine($"Invalid full map texture size: {fullMapTextureSizeArg}");
-                            opts.ShowHelp = true;
-                            return opts;
+                            throw new InvalidArgumentException($"Invalid full map texture size: {fullMapTextureSizeArg}");
                         }
 
                         opts.FullMapTextureSize = fullMapTextureSize;
@@ -367,9 +365,7 @@ namespace SpaceEngineersMap
                     case ["--endsize" or "--end-size", var endSizeArg, ..]:
                         if (!int.TryParse(endSizeArg, out var endTextureSize) || endTextureSize <= 0)
                         {
-                            Console.WriteLine($"Invalid end texture size: {endSizeArg}");
-                            opts.ShowHelp = true;
-                            return opts;
+                            throw new InvalidArgumentException($"Invalid end texture size: {endSizeArg}");
                         }
 
                         opts.EndTextureSize = endTextureSize;
@@ -378,9 +374,7 @@ namespace SpaceEngineersMap
                     case ["--sealevel" or "--sea-level", var seaLevelArg, ..]:
                         if (!double.TryParse(seaLevelArg, out var sl))
                         {
-                            Console.WriteLine($"Invalid sea level: {seaLevelArg}");
-                            opts.ShowHelp = true;
-                            return opts;
+                            throw new InvalidArgumentException($"Invalid sea level: {seaLevelArg}");
                         }
 
                         opts.PlanetSeaLevel = sl;
@@ -421,9 +415,7 @@ namespace SpaceEngineersMap
                     case ["--minlon" or "--min-lon", var minLonArg, ..]:
                         if (!double.TryParse(minLonArg, out var minlon))
                         {
-                            Console.WriteLine($"Invalid minimum longitude: {minLonArg}");
-                            opts.ShowHelp = true;
-                            return opts;
+                            throw new InvalidArgumentException($"Invalid minimum longitude: {minLonArg}");
                         }
 
                         opts.MinMercatorLongitude = minlon;
@@ -432,9 +424,7 @@ namespace SpaceEngineersMap
                     case ["--maxlon" or "--max-lon", var maxLonArg, ..]:
                         if (!double.TryParse(maxLonArg, out var maxlon))
                         {
-                            Console.WriteLine($"Invalid maximum longitude: {maxLonArg}");
-                            opts.ShowHelp = true;
-                            return opts;
+                            throw new InvalidArgumentException($"Invalid maximum longitude: {maxLonArg}");
                         }
 
                         opts.MaxMercatorLongitude = maxlon;
@@ -443,9 +433,7 @@ namespace SpaceEngineersMap
                     case ["--meridian" or "--transverse-mercator-meridian", var meridianArg, ..]:
                         if (!double.TryParse(meridianArg, out var meridian))
                         {
-                            Console.WriteLine($"Invalid meridian: {meridianArg}");
-                            opts.ShowHelp = true;
-                            return opts;
+                            throw new InvalidArgumentException($"Invalid meridian: {meridianArg}");
                         }
 
                         opts.TransverseMercatorMeridian = meridian;
@@ -471,13 +459,26 @@ namespace SpaceEngineersMap
                         args = args[1..];
                         break;
                     default:
-                        Console.WriteLine($"Unrecognised option {args[0]}");
-                        opts.ShowHelp = true;
-                        return opts;
+                        throw new InvalidArgumentException($"Unrecognised option {args[0]}");
                 }
             }
 
-            opts.ChapterParts = [.. chapterparts];
+            if (opts.TileFaces.Length == 0)
+            {
+                opts.TileFaces =
+                [
+                    [CubeFace.None, CubeFace.Down, CubeFace.None, CubeFace.None],
+                    [CubeFace.Back, CubeFace.Right, CubeFace.Front, CubeFace.Left],
+                    [CubeFace.None, CubeFace.Up, CubeFace.None, CubeFace.None]
+                ];
+            }
+
+            return opts;
+        }
+
+        public static SEMapOptions FromArguments(ReadOnlySpan<string> args)
+        {
+            var opts = FillFromArguments(new(), args);
 
             opts.FillPlanetDetails();
             opts.FillWaterModSeaLevel();
