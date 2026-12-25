@@ -1,13 +1,10 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-using System.Xml.Linq;
+﻿using System.Xml.Linq;
 
 namespace SpaceEngineersMap
 {
     public class Layer
     {
-        public string Material { get; set; }
+        public string? Material { get; set; }
         public double Depth { get; set; }
 
         public static Layer FromXML(XElement el)

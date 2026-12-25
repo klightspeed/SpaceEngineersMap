@@ -1,0 +1,10 @@
+* text=auto
+*.py text
+*.cs text
+*.js text
+*.json text
+*.svg text
+*.sln text
+*.slnx text
+*.csproj text
+*.png binary
