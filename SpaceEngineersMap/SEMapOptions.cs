@@ -539,6 +539,35 @@ public class SEMapOptions
         return opts;
     }
 
+    private static readonly EnumerationOptions _caseInsensitiveOptions = new()
+    {
+        MatchCasing = MatchCasing.CaseInsensitive,
+        MatchType = MatchType.Simple,
+        IgnoreInaccessible = true,
+        RecurseSubdirectories = false
+    };
+
+    private static string ResolveCaseInsensitiveDirectoryPath(string path, bool isFile)
+    {
+        if (!Directory.Exists(path) && Path.GetDirectoryName(path) is string parentDir)
+        {
+            parentDir = ResolveCaseInsensitiveDirectoryPath(parentDir, false);
+
+            string childName = Path.GetFileName(path);
+
+            string? match = isFile
+                         ? Directory.EnumerateFileSystemEntries(parentDir, childName, _caseInsensitiveOptions).FirstOrDefault()
+                         : Directory.EnumerateDirectories(parentDir, childName, _caseInsensitiveOptions).FirstOrDefault();
+
+            if (match is not null)
+            {
+                path = match;
+            }
+        }
+
+        return path;
+    }
+
     private void CheckEnvironmentVariables()
     {
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SpaceEngineersBin64Path")))
@@ -554,15 +583,20 @@ public class SEMapOptions
             }
             else if (OperatingSystem.IsLinux())
             {
-                altBinPaths.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Personal), ".steam", "steam", "steamapps", "common", "SpaceEngineers", "Bin64"));
-                altBinPaths.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Personal), ".local", "share", "Steam", "steamapps", "common", "SpaceEngineers", "Bin64"));
+                altBinPaths.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".steam", "steam", "steamapps", "common", "SpaceEngineers", "Bin64"));
+                altBinPaths.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "Steam", "steamapps", "common", "SpaceEngineers", "Bin64"));
             }
 
             foreach (string sebinpath in altBinPaths)
             {
-                if (Directory.Exists(Path.Combine(sebinpath, "..", "Content")) && File.Exists(Path.Combine(sebinpath, "SpaceEngineers.exe")))
+                string bin64Dir = ResolveCaseInsensitiveDirectoryPath(sebinpath, false);
+                string contentDir = ResolveCaseInsensitiveDirectoryPath(Path.Combine(sebinpath, "..", "Content"), false);
+                string exePath = ResolveCaseInsensitiveDirectoryPath(Path.Combine(sebinpath, "SpaceEngineers.exe"), true);
+
+                if (Directory.Exists(contentDir)
+                    && File.Exists(exePath))
                 {
-                    Environment.SetEnvironmentVariable("SpaceEngineersBin64Path", sebinpath);
+                    Environment.SetEnvironmentVariable("SpaceEngineersBin64Path", bin64Dir);
                     break;
                 }
             }
@@ -582,16 +616,49 @@ public class SEMapOptions
             }
             else if (OperatingSystem.IsLinux())
             {
-                altWorkshopPaths.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Personal), ".steam", "steam", "steamapps", "workshop"));
-                altWorkshopPaths.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Personal), ".local", "share", "Steam", "steamapps", "workshop"));
+                altWorkshopPaths.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".steam", "steam", "steamapps", "workshop"));
+                altWorkshopPaths.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "Steam", "steamapps", "workshop"));
             }
 
             foreach (string workshopPath in altWorkshopPaths)
             {
-                if (Directory.Exists(Path.Combine(workshopPath, "content", "244850")))
+                string workshopDir = ResolveCaseInsensitiveDirectoryPath(workshopPath, false);
+                string seWorkshopDir = ResolveCaseInsensitiveDirectoryPath(Path.Combine(workshopPath, "content", "244850"), false);
+
+                if (Directory.Exists(seWorkshopDir))
                 {
-                    Environment.SetEnvironmentVariable("STEAM_WORKSHOP_PATH", workshopPath);
+                    Environment.SetEnvironmentVariable("STEAM_WORKSHOP_PATH", workshopDir);
                     break;
+                }
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("APPDATA")))
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                string appDataPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
+                Environment.SetEnvironmentVariable("APPDATA", appDataPath);
+
+            }
+            else if (OperatingSystem.IsLinux())
+            {
+                var compatDataPaths = new List<string>
+                {
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".steam", "steam", "steamapps", "compatdata", "244850"),
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "Steam", "steamapps", "compatdata", "244850")
+                };
+
+                foreach (string compatDataPath in compatDataPaths)
+                {
+                    string compatDataDir = ResolveCaseInsensitiveDirectoryPath(compatDataPath, false);
+                    string compatDataAppDataDir = ResolveCaseInsensitiveDirectoryPath(Path.Combine(compatDataDir, "pfx", "drive_c", "users", "steamuser", "AppData"), false);
+
+                    if (Directory.Exists(compatDataAppDataDir))
+                    {
+                        Environment.SetEnvironmentVariable("APPDATA", compatDataAppDataDir);
+                        break;
+                    }
                 }
             }
         }
@@ -599,7 +666,7 @@ public class SEMapOptions
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("STEAM_USERID"))
             && SaveDirectory is not null
             && SaveDirectory.IndexOf("%STEAM_USERID%") is int userIdPos and > 0
-            && Environment.ExpandEnvironmentVariables(SaveDirectory[..userIdPos]) is string saveBaseDir
+            && ResolveCaseInsensitiveDirectoryPath(Environment.ExpandEnvironmentVariables(SaveDirectory[..userIdPos]), false) is string saveBaseDir
             && SaveDirectory[userIdPos..].Replace("%STEAM_USERID%", "").TrimStart('\\', '/') is string saveUserDir
             && Directory.Exists(saveBaseDir))
         {
@@ -607,8 +674,8 @@ public class SEMapOptions
 
             foreach (string userDir in Directory.EnumerateDirectories(saveBaseDir))
             {
-                if (Directory.Exists(Path.Combine(userDir, saveUserDir))
-                    && File.Exists(Path.Combine(userDir, saveUserDir, "Sandbox.sbc")))
+                if (Directory.Exists(ResolveCaseInsensitiveDirectoryPath(Path.Combine(userDir, saveUserDir), false))
+                    && File.Exists(ResolveCaseInsensitiveDirectoryPath(Path.Combine(userDir, saveUserDir, "Sandbox.sbc"), true)))
                 {
                     steamUserId = Path.GetFileName(userDir);
 
@@ -630,10 +697,10 @@ public class SEMapOptions
     {
         CheckEnvironmentVariables();
 
-        ContentDirectory = ContentDirectory is null ? null : Environment.ExpandEnvironmentVariables(ContentDirectory);
-        SaveDirectory = SaveDirectory is null ? null : Environment.ExpandEnvironmentVariables(SaveDirectory);
-        WorkshopDirectory = WorkshopDirectory is null ? null : Environment.ExpandEnvironmentVariables(WorkshopDirectory);
-        OutputDirectory = OutputDirectory is null ? null : Environment.ExpandEnvironmentVariables(OutputDirectory);
+        ContentDirectory = ContentDirectory is null ? null : ResolveCaseInsensitiveDirectoryPath(Environment.ExpandEnvironmentVariables(ContentDirectory), false);
+        SaveDirectory = SaveDirectory is null ? null : ResolveCaseInsensitiveDirectoryPath(Environment.ExpandEnvironmentVariables(SaveDirectory), false);
+        WorkshopDirectory = WorkshopDirectory is null ? null : ResolveCaseInsensitiveDirectoryPath(Environment.ExpandEnvironmentVariables(WorkshopDirectory), false);
+        OutputDirectory = OutputDirectory is null ? null : ResolveCaseInsensitiveDirectoryPath(Environment.ExpandEnvironmentVariables(OutputDirectory), false);
 
         FillPlanetDetails();
         FillWaterModSeaLevel();
