@@ -50,6 +50,8 @@ public class SEMapOptions
 
     public bool IncludeAuxTravels { get; set; } = false;
 
+    public bool SaveSvg { get; set; } = false;
+
     public int EndTextureSize { get; set; } = 256;
 
     public int EpisodeTextureSize { get; set; } = 512;
@@ -364,6 +366,10 @@ public class SEMapOptions
                     }
 
                     args = args[2..];
+                    break;
+                case ["--svg", ..]:
+                    opts.SaveSvg = true;
+                    args = args[1..];
                     break;
                 case ["--crop", ..]:
                     opts.CropTileMap = true;

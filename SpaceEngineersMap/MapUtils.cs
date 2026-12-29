@@ -1,4 +1,4 @@
-﻿using MathNet.Spatial.Euclidean;
+using MathNet.Spatial.Euclidean;
 using Microsoft.Extensions.Logging;
 using SpaceEngineersMap.ImageProcessing;
 using System;
@@ -947,34 +947,41 @@ public static partial class MapUtils
                     }
                 }
 
-                var svg = new Svg.SvgDocument
+                if (opts.SaveSvg)
                 {
-                    ViewBox = new Svg.SvgViewBox(0, 0, bmp.Width, bmp.Height),
-                    Width = new Svg.SvgUnit(Svg.SvgUnitType.Inch, bmp.Width / 72.0f),
-                    Height = new Svg.SvgUnit(Svg.SvgUnitType.Inch, bmp.Height / 72.0f),
-                };
+                    logger.LogInformation("Saving SVG overlay map for {Face} to {SvgPath}", kvp.Key, System.IO.Path.Combine(outdir, kvp.Key.ToString() + "_overlay.svg"));
 
-                Svg.SvgElement? prevNode = null;
-
-                foreach (var op in ovlDrawOps)
-                {
-                    if (prevNode is null || !op.Op.TryAppendToSvgPath(prevNode))
+                    var svg = new Svg.SvgDocument
                     {
-                        if (prevNode is not null)
+                        ViewBox = new Svg.SvgViewBox(0, 0, bmp.Width, bmp.Height),
+                        Width = new Svg.SvgUnit(Svg.SvgUnitType.Inch, bmp.Width / 72.0f),
+                        Height = new Svg.SvgUnit(Svg.SvgUnitType.Inch, bmp.Height / 72.0f),
+                    };
+
+                    Svg.SvgElement? prevNode = null;
+
+                    foreach (var op in ovlDrawOps)
+                    {
+                        if (prevNode is null || !op.Op.TryAppendToSvgPath(prevNode))
                         {
-                            svg.Children.Add(prevNode);
+                            if (prevNode is not null)
+                            {
+                                svg.Children.Add(prevNode);
+                            }
+
+                            prevNode = op.Op.ToSvg();
                         }
-
-                        prevNode = op.Op.ToSvg();
                     }
-                }
 
-                if (prevNode is not null)
-                {
-                    svg.Children.Add(prevNode);
-                }
+                    if (prevNode is not null)
+                    {
+                        svg.Children.Add(prevNode);
+                    }
 
-                svg.Write(Path.Combine(outdir, kvp.Key.ToString() + "_overlay.svg"));
+                    svg.Write(Path.Combine(outdir, kvp.Key.ToString() + "_overlay.svg"));
+
+                    logger.LogDebug("Face {Face} overlay map saved as SVG to {SvgPath}", kvp.Key, System.IO.Path.Combine(outdir, kvp.Key.ToString() + "_overlay.svg"));
+                }
 
                 SaveBitmap(ovlbmp, System.IO.Path.Combine(outdir, kvp.Key.ToString() + "_overlay.png"), logger);
                 logger.LogDebug("Face {Face} overlay map saved for {OutDir}", kvp.Key, System.IO.Path.GetFileName(outdir));
