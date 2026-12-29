@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 
@@ -10,9 +10,12 @@ public class DrawingSettings
 
     public ColourAndSize GridMinor { get; set; } = new(Color.FromArgb(32, 64, 64, 64), 0.5f);
 
-    public ColourAndSize Travel { get; set; } = new(Color.FromArgb(255, 0, 0, 255), 2.0f);
+    public List<ColourAndSize> Travel { get; set; } = [
+        new(Color.FromArgb(255, 0, 0, 255), 2.0f),
+        new(Color.FromArgb(255, 0, 0, 0), 2.0f)
+    ];
 
-    public ColourAndSize Travel2 { get; set; } = new(Color.FromArgb(255, 0, 0, 0), 2.0f);
+    public Dictionary<string, Dictionary<string, List<ColourAndSize>>> TravelByPart { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public ColourAndSize TravelProx { get; set; } = new(Color.FromArgb(255, 32, 32, 64), 1.0f);
 

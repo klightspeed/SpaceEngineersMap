@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using MathNet.Spatial.Euclidean;
@@ -58,9 +58,19 @@ public class MapDrawer(
 
     private readonly ColourAndSize GridMinor = opts.Drawing.GridMinor;
 
-    private readonly ColourAndSize Travel = opts.Drawing.Travel;
+    private readonly ColourAndSize[] Travel = [.. opts.Drawing.Travel];
 
-    private readonly ColourAndSize Travel2 = opts.Drawing.Travel2;
+    private readonly Dictionary<string, Dictionary<TimeSpan, ColourAndSize[]>> TravelByPart = opts.Drawing.TravelByPart.ToDictionary(
+            kvp => kvp.Key,
+            kvp => kvp.Value
+                      .Select(seg => (Key: TimeSpan.TryParse(seg.Key.Replace("-", ":"), out var ts) ? ts : (TimeSpan?)null, seg.Value))
+                      .Where(seg => seg.Key is not null)
+                      .ToDictionary(
+                          seg => seg.Key!.Value,
+                          seg => seg.Value.ToArray()
+                      ),
+            StringComparer.OrdinalIgnoreCase
+    );
 
     private readonly ColourAndSize TravelProx = opts.Drawing.TravelProx;
 
@@ -665,41 +675,32 @@ public class MapDrawer(
             var ent = Entries[i].RotateFlip2D(Rotation);
             var nextpoint = new PointF((float)(ent.X + Width / 2), (float)(ent.Y + Height / 2));
 
-            ColourAndSize pen;
-
-            if (ent.Name.Contains('>'))
+            var pen = ent switch
             {
-                pen = Missile;
-            }
-            else if (ent.Name.Contains('@') && AltTravelPens.TryGetValue(ent.Owner, out var altpen))
-            {
-                pen = altpen;
-            }
-            else if (!ent.Name.Contains('@') && TravelPens.TryGetValue(ent.Owner, out var travelpen))
-            {
-                pen = travelpen;
-            }
-            else if (!ent.IsPlayer)
-            {
-                pen = Bot;
-            }
-            else if (ent.Name.Contains('@'))
-            {
-                pen = AltTravel;
-            }
-            else if (ent.Name.Contains('~'))
-            {
-                pen = TravelProx;
-            }
-            else if ((time?.Minutes ?? 0) % 2 == 0)
-            {
-                pen = Travel2;
-            }
-            else
-            {
-                pen = Travel;
-            }
-
+                { Name: string name }
+                    when name.Contains('>')
+                    => Missile,
+                { Name: string name, Owner: string owner }
+                    when name.Contains('@') && AltTravelPens.TryGetValue(owner, out var altpen)
+                    => altpen,
+                { Name: string name, Owner: string owner }
+                    when !name.Contains('@') && TravelPens.TryGetValue(owner, out var travelpen)
+                    => travelpen,
+                { IsPlayer: false }
+                    => Bot,
+                { Name: string name }
+                    when name.Contains('@')
+                    => AltTravel,
+                { Name: string name }
+                    when name.Contains('~')
+                    => TravelProx,
+                { StartPart: string startPart, StartTime: TimeSpan startTime }
+                    when TravelByPart.TryGetValue(startPart, out var partsegments)
+                      && partsegments.LastOrDefault(e => e.Key < startTime).Value is ColourAndSize[] partpens
+                      && partpens.Length > 0
+                    => partpens[(int)(time?.TotalMinutes ?? 0) % partpens.Length],
+                _ => Travel[(int)(time?.TotalMinutes ?? 0) % Travel.Length]
+            };
 
             if (!ent.Name.Contains('$') && !ent.Name.Contains('='))
             {
@@ -707,7 +708,7 @@ public class MapDrawer(
                 {
                     if (ent.Name.Contains('@'))
                     {
-                        var draw = Math.Abs(nextpoint.X - altpoint.X) < Width && Math.Abs(nextpoint.Y - altpoint.Y) < Height && (IncludeAuxTravels || Prefixes.Any(p => ent.StartPart == p));
+                        bool draw = Math.Abs(nextpoint.X - altpoint.X) < Width && Math.Abs(nextpoint.Y - altpoint.Y) < Height && (IncludeAuxTravels || Prefixes.Any(p => ent.StartPart == p));
                         altpathsegs.Add((draw, pen, altpoint, nextpoint));
                     }
                     else
